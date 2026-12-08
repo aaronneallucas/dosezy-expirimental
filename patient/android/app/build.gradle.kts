@@ -93,6 +93,9 @@ android {
             }
         }
         debug {
+            // Install debug builds as a separate app (com.saad2134.dosezy.debug) so they can run alongside the store release
+            applicationIdSuffix = ".debug"
+            versionNameSuffix = "-debug"
             isMinifyEnabled = false
             isShrinkResources = false
             proguardFiles(

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Debug-only label so the side-by-side test build is distinguishable from the store release in the launcher -->
+<resources>
+    <string name="app_name">Dosezy Debug</string>
+</resources>
