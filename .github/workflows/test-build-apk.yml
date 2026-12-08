@@ -1,0 +1,70 @@
+name: "Test Build (Dosezy Debug APK)"
+
+# Builds the side-by-side "Dosezy Debug" APK for phone testing and publishes it
+# as a pre-release so it can be downloaded directly from a phone browser.
+# Lives only on the test/ branch; not intended for upstream.
+
+on:
+  push:
+    branches:
+      - "test/**"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: test-build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build fossDebug APK
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: gradle
+
+      # A fixed (non-secret) debug key so each new test build installs as an update
+      # over the previous one instead of requiring an uninstall.
+      - name: Use stable debug keystore
+        run: |
+          mkdir -p ~/.android
+          cp .github/test-build/debug.keystore ~/.android/debug.keystore
+
+      - name: Run unit tests
+        id: tests
+        continue-on-error: true
+        working-directory: patient/android
+        run: |
+          sed -i 's/\r$//' gradlew
+          chmod +x gradlew
+          ./gradlew testFossDebugUnitTest --no-daemon -Dorg.gradle.jvmargs="-Xmx4096m -XX:+UseParallelGC"
+
+      - name: Build APK
+        working-directory: patient/android
+        run: |
+          ./gradlew assembleFossDebug --no-daemon -Dorg.gradle.jvmargs="-Xmx4096m -XX:+UseParallelGC" --stacktrace
+
+      - name: Publish pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TESTS_OUTCOME: ${{ steps.tests.outcome }}
+        run: |
+          APK=$(find patient/android/app/build/outputs/apk/foss/debug -name "*.apk" | head -n 1)
+          cp "$APK" dosezy-debug.apk
+          TAG="test-build-${GITHUB_RUN_NUMBER}"
+          SHORT_SHA=$(git rev-parse --short HEAD)
+          if [ "$TESTS_OUTCOME" = "success" ]; then TESTS_LINE="Unit tests: passed"; else TESTS_LINE="Unit tests: FAILED (see the workflow run log)"; fi
+          gh release create "$TAG" dosezy-debug.apk \
+            --prerelease \
+            --target "$GITHUB_SHA" \
+            --title "Dosezy Debug test build #${GITHUB_RUN_NUMBER} (${SHORT_SHA})" \
+            --notes "Side-by-side test build from \`${GITHUB_REF_NAME}\`. Installs as **Dosezy Debug** next to the regular app. ${TESTS_LINE}."
