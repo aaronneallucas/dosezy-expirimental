@@ -68,3 +68,9 @@ jobs:
             --target "$GITHUB_SHA" \
             --title "Dosezy Debug test build #${GITHUB_RUN_NUMBER} (${SHORT_SHA})" \
             --notes "Side-by-side test build from \`${GITHUB_REF_NAME}\`. Installs as **Dosezy Debug** next to the regular app. ${TESTS_LINE}."
+
+      # CONTRIBUTING.md requires release builds (R8-minified, both flavors) to compile cleanly
+      - name: Release build check
+        working-directory: patient/android
+        run: |
+          ./gradlew assembleRelease --no-daemon -Dorg.gradle.jvmargs="-Xmx4096m -XX:+UseParallelGC" --stacktrace
