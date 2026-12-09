@@ -36,14 +36,22 @@ EXCLUDED_MARKETING_CATEGORIES = {
     "UNAPPROVED HOMEOPATHIC",
     "EMERGENCY USE AUTHORIZATION",
 }
-# OTC listings made only of these ingredients are hand sanitizers, antiseptic wipes and
-# sunscreens: thousands of entries that would bury real medicines in search results.
+# OTC listings made only of these ingredients are hand sanitizers, antiseptic wipes, sunscreens,
+# antiperspirants, toothpastes and dandruff shampoos: thousands of personal-care entries that
+# would bury real medicines in search results. Prescription listings are never filtered.
 NON_MEDICINE_INGREDIENTS = {
     "ALCOHOL", "ETHYL ALCOHOL", "ISOPROPYL ALCOHOL", "BENZALKONIUM CHLORIDE",
     "BENZETHONIUM CHLORIDE", "CHLOROXYLENOL", "TRICLOSAN", "HYDROGEN PEROXIDE",
     "TITANIUM DIOXIDE", "ZINC OXIDE", "AVOBENZONE", "OCTINOXATE", "OCTOCRYLENE",
     "HOMOSALATE", "OCTISALATE", "OXYBENZONE", "ENSULIZOLE",
+    "ALUMINUM CHLOROHYDRATE", "ALUMINUM SESQUICHLOROHYDRATE", "ALUMINUM CHLORIDE",
+    "SODIUM FLUORIDE", "STANNOUS FLUORIDE", "SODIUM MONOFLUOROPHOSPHATE", "PYRITHIONE ZINC",
 }
+NON_MEDICINE_INGREDIENT_PREFIXES = ("ALUMINUM ZIRCONIUM",)
+
+
+def is_non_medicine_ingredient(name: str) -> bool:
+    return name in NON_MEDICINE_INGREDIENTS or name.startswith(NON_MEDICINE_INGREDIENT_PREFIXES)
 SMALL_WORDS = {"and", "or", "of", "with", "in", "for", "the", "a", "an", "to"}
 KEEP_UPPER = {"HCL", "HBR", "ER", "XR", "SR", "CR", "DR", "XL", "ODT", "PM", "AM", "DM", "HC", "USP", "II", "III", "IV"}
 
@@ -51,7 +59,12 @@ KEEP_UPPER = {"HCL", "HBR", "ER", "XR", "SR", "CR", "DR", "XL", "ODT", "PM", "AM
 def smart_title(text: str) -> str:
     """Title-cases ALL-CAPS FDA strings while keeping mixed-case brand names as published."""
     text = " ".join(text.split())
-    if not text or text != text.upper():
+    if not text:
+        return text
+    if text == text.lower():
+        # All-lowercase listings ("ibuprofen") only get a capital first letter
+        return text[0].upper() + text[1:]
+    if text != text.upper():
         return text
 
     def fix(word: str, index: int) -> str:
@@ -76,14 +89,21 @@ def normalize_strength(strength: str) -> str:
     """'500 mg/1' -> '500 mg'; '160 mg/5mL' -> '160 mg/5 mL'."""
     s = " ".join((strength or "").split())
     s = re.sub(r"/1$", "", s)
-    s = re.sub(r"/(\d+(?:\.\d+)?)(mL|L|g|mg)\b", r"/\1 \2", s)
+    s = re.sub(r"(?<![\d])\.(\d)", r"0.\1", s)  # ".5 mg" -> "0.5 mg"
+    s = re.sub(r"/(\d*\.?\d+)(mL|L|g|mg|h)\b", r"/\1 \2", s)
+    s = re.sub(r"\bug\b", "mcg", s)
     s = s.replace("[USP'U]", "USP units").replace("[iU]", "IU")
     return s
 
 
 def clean(field: str) -> str:
-    # Tabs/newlines would corrupt the TSV row structure.
-    return re.sub(r"[\t\r\n]+", " ", field or "").strip()
+    # Tabs/newlines and the variant separators (| ^) would corrupt the row structure.
+    return re.sub(r"[\t\r\n|^]+", " ", field or "").strip()
+
+
+def strength_sort_key(strength: str) -> float:
+    match = re.match(r"\d+(?:\.\d+)?", strength)
+    return float(match.group(0)) if match else float("inf")
 
 
 def load_records(input_path: str | None) -> tuple[list[dict], str]:
@@ -121,7 +141,7 @@ def build_rows(records: list[dict], today: str) -> tuple[list[tuple], dict]:
         ingredients = rec.get("active_ingredients") or []
         ingredient_names = {(i.get("name") or "").upper().strip() for i in ingredients}
         if (rec.get("product_type") == "HUMAN OTC DRUG" and ingredient_names
-                and ingredient_names <= NON_MEDICINE_INGREDIENTS):
+                and all(is_non_medicine_ingredient(n) for n in ingredient_names)):
             stats["skipped_non_medicine"] += 1
             continue
 
@@ -142,13 +162,31 @@ def build_rows(records: list[dict], today: str) -> tuple[list[tuple], dict]:
         route = sentence_case(clean(", ".join(rec.get("route") or [])))
         is_rx = "R" if rec.get("product_type") == "HUMAN PRESCRIPTION DRUG" else "O"
 
-        key = (brand.lower(), generic.lower(), ingredient_text.lower(), form.lower())
-        if key not in rows:
-            rows[key] = (brand or generic, generic, strength, ingredient_text, form, route, is_rx)
+        # One product per name; its strengths/forms become variants (deduplicated by strength + form)
+        name = brand or generic
+        product = rows.setdefault(name.lower(), {"name": name, "generics": {}, "variants": {}})
+        product["generics"][generic] = product["generics"].get(generic, 0) + 1
+        # Single-ingredient variants keep only the strength; combinations keep the full ingredient list
+        variant_ingredients = "" if strength else ingredient_text
+        variant_key = (strength.lower(), form.lower(), variant_ingredients.lower())
+        if variant_key not in product["variants"]:
+            product["variants"][variant_key] = [strength, form, route, is_rx, variant_ingredients, generic]
 
-    stats["rows"] = len(rows)
-    ordered = sorted(rows.values(), key=lambda r: (r[0].lower(), r[3].lower(), r[4].lower()))
-    return ordered, stats
+    out = []
+    for product in rows.values():
+        # The most common generic name represents the product; variants note theirs only when it differs
+        product_generic = max(product["generics"].items(), key=lambda kv: (kv[1], -len(kv[0])))[0]
+        variants = sorted(product["variants"].values(),
+                          key=lambda v: (strength_sort_key(v[0]), v[1].lower(), v[4].lower()))
+        encoded = []
+        for v in variants:
+            generic_override = "" if v[5].lower() == product_generic.lower() else v[5]
+            encoded.append("|".join(v[:5] + [generic_override]))
+        out.append((product["name"], product_generic, "^".join(encoded)))
+    stats["products"] = len(out)
+    stats["variants"] = sum(len(p["variants"]) for p in rows.values())
+    out.sort(key=lambda r: (r[0].lower(), r[1].lower()))
+    return out, stats
 
 
 def main() -> int:
@@ -167,7 +205,7 @@ def main() -> int:
         handle.write(f"# Dosezy offline US medicine reference. Source: openFDA NDC Directory (U.S. FDA), "
                      f"public domain CC0 1.0. Data last updated: {last_updated}. Generated: {today}. "
                      f"Regenerate with patient/android/tools/medicine-db/build_us_medicines.py\n")
-        handle.write("# name\tgeneric\tstrength\tactive_ingredients\tdosage_form\troute\tR=prescription,O=OTC\n")
+        handle.write("# name\tgeneric\tvariants: strength|dosage_form|route|R=prescription,O=OTC|combination_ingredients|generic_if_different joined by ^\n")
         for row in rows:
             handle.write("\t".join(row) + "\n")
 
