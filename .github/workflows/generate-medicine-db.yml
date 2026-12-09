@@ -2,6 +2,8 @@ name: "Generate offline US medicine list (scratch)"
 on:
   push:
     branches: ["data/**"]
+permissions:
+  contents: write
 jobs:
   generate:
     runs-on: ubuntu-latest
@@ -18,7 +20,11 @@ jobs:
           wc -l us_medicines.tsv
           cut -f6 us_medicines.tsv | sort | uniq -c | sort -rn | head -15
           cut -f5 us_medicines.tsv | sort | uniq -c | sort -rn | head -25
-      - uses: actions/upload-artifact@v4
-        with:
-          name: us-medicines
-          path: us_medicines.tsv
+      - name: Commit generated list to scratch branch
+        run: |
+          mkdir -p generated && mv us_medicines.tsv generated/
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add generated/us_medicines.tsv
+          git commit -m "scratch: generated us_medicines.tsv"
+          git push
