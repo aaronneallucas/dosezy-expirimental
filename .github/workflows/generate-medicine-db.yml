@@ -1,0 +1,24 @@
+name: "Generate offline US medicine list (scratch)"
+on:
+  push:
+    branches: ["data/**"]
+jobs:
+  generate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Generate
+        run: python3 patient/android/tools/medicine-db/build_us_medicines.py --output us_medicines.tsv
+      - name: Size report
+        run: |
+          ls -l us_medicines.tsv; gzip -9 -k us_medicines.tsv; ls -l us_medicines.tsv.gz
+          wc -l us_medicines.tsv
+          cut -f5 us_medicines.tsv | sort | uniq -c | sort -rn | head -15
+          cut -f4 us_medicines.tsv | sort | uniq -c | sort -rn | head -25
+      - uses: actions/upload-artifact@v4
+        with:
+          name: us-medicines
+          path: us_medicines.tsv
