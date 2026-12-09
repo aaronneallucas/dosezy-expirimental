@@ -128,6 +128,20 @@ fun AddMedScreen(
     var selectedPillShape by androidx.compose.runtime.saveable.rememberSaveable(stateSaver = com.example.dosezy.utils.FormStateSavers.enumSaver(PillShape.ROUND)) { mutableStateOf(PillShape.ROUND) }
     var selectedPillColor by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("#1193D4") }
     var doctorNotes by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
+
+    // Offline medicine search & autofill (bundled US reference list; nothing leaves the device)
+    var referenceSuggestions by remember { mutableStateOf<List<com.example.dosezy.data.reference.MedicineReferenceEntry>>(emptyList()) }
+    // Guard: Hide suggestions right after autofill until the user edits the name again
+    var lastAutofilledName by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
+    androidx.compose.runtime.LaunchedEffect(medicationName) {
+        if (medicationName == lastAutofilledName) {
+            referenceSuggestions = emptyList()
+            return@LaunchedEffect
+        }
+        // Debounce keystrokes; LaunchedEffect cancels this block when the name changes again
+        kotlinx.coroutines.delay(200L)
+        referenceSuggestions = com.example.dosezy.data.reference.MedicineReferenceRepository.search(context, medicationName)
+    }
     var isFiniteCourse by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     var selectedStartDate by androidx.compose.runtime.saveable.rememberSaveable(stateSaver = com.example.dosezy.utils.FormStateSavers.LocalDateSaver) { mutableStateOf(LocalDate.now()) }
     var durationDaysText by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
@@ -521,7 +535,20 @@ fun AddMedScreen(
                                 onMedicationNameChange = { medicationName = it },
                                 isNameError = isNameError,
                                 nameErrorMessage = nameErrorMessage,
-                                onDraftImageCreated = { draftPath -> createdDraftImages.add(draftPath) }
+                                onDraftImageCreated = { draftPath -> createdDraftImages.add(draftPath) },
+                                referenceSuggestions = referenceSuggestions,
+                                onReferenceSuggestionSelected = { entry ->
+                                    val autofilledName = entry.autofillName()
+                                    lastAutofilledName = autofilledName
+                                    medicationName = autofilledName
+                                    referenceSuggestions = emptyList()
+                                    // Guard: Only the unit is suggested; the dose amount is never pre-filled because it must come from the prescription
+                                    entry.suggestedDosageUnit()?.let { selectedDosageUnit = it }
+                                    // Guard: Never overwrite notes the user already typed
+                                    if (doctorNotes.isBlank()) {
+                                        doctorNotes = entry.autofillNotes()
+                                    }
+                                }
                             )
 
                             Spacer(modifier = Modifier.height(16.dp))

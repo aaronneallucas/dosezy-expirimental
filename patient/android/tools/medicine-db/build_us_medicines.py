@@ -51,7 +51,12 @@ KEEP_UPPER = {"HCL", "HBR", "ER", "XR", "SR", "CR", "DR", "XL", "ODT", "PM", "AM
 def smart_title(text: str) -> str:
     """Title-cases ALL-CAPS FDA strings while keeping mixed-case brand names as published."""
     text = " ".join(text.split())
-    if not text or text != text.upper():
+    if not text:
+        return text
+    if text == text.lower():
+        # All-lowercase listings ("ibuprofen") only get a capital first letter
+        return text[0].upper() + text[1:]
+    if text != text.upper():
         return text
 
     def fix(word: str, index: int) -> str:
@@ -76,7 +81,9 @@ def normalize_strength(strength: str) -> str:
     """'500 mg/1' -> '500 mg'; '160 mg/5mL' -> '160 mg/5 mL'."""
     s = " ".join((strength or "").split())
     s = re.sub(r"/1$", "", s)
-    s = re.sub(r"/(\d+(?:\.\d+)?)(mL|L|g|mg)\b", r"/\1 \2", s)
+    s = re.sub(r"(?<![\d])\.(\d)", r"0.\1", s)  # ".5 mg" -> "0.5 mg"
+    s = re.sub(r"/(\d*\.?\d+)(mL|L|g|mg|h)\b", r"/\1 \2", s)
+    s = re.sub(r"\bug\b", "mcg", s)
     s = s.replace("[USP'U]", "USP units").replace("[iU]", "IU")
     return s
 

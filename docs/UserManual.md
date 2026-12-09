@@ -169,6 +169,16 @@ When all medications scheduled for today are logged:
 2. Tap **"+ Add Medicine"** (or the **"Add Your First Medication"** button on an empty list).
 3. Enter the **Medicine Name** (e.g., *Metformin*, *Atorvastatin*, *Lisinopril*).
 
+### Offline Medicine Name Suggestions (US Medicines):
+As you type at least two letters of a medicine name, Dosezy shows **Matching medicines** from a built-in list of about 36,000 US prescription and over-the-counter products. You can search by brand name (e.g., *Tylenol*), generic name (e.g., *acetaminophen*) or active ingredient. Each suggestion shows the generic name, strength and form (tablet, capsule, liquid, etc.).
+
+Tapping a suggestion:
+- Fills in the medicine name with its strength (e.g., *Lisinopril 10 mg*).
+- Picks the matching dose unit (tablet, capsule, mL, drop, puff or spray) when one clearly fits. Injections, creams and powders keep the unit you chose.
+- Adds the active ingredients and form to **Notes**, but only if Notes is still empty.
+
+Dosezy never fills in how much to take; always enter the dose from your prescription label. The list is built into the app and searched entirely on your phone, so nothing you type is sent anywhere. It comes from the U.S. FDA's public-domain NDC Directory and is refreshed with app updates. Medicines sold only outside the US may not appear; you can always type any name yourself.
+
 ### Live Medication Search & Instant Feedback:
 At the top of the **Medicines** screen, an instant search bar filters your active roster in real time by medicine name or doctor notes, and searches inside **Discontinued Medications** when expanded. If no medications match your query, Dosezy presents an encouraging empty state with a 1-tap **"Clear search"** button.
 
