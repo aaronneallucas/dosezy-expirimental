@@ -18,7 +18,7 @@ jobs:
         run: |
           ls -l us_medicines.tsv; gzip -9 -k us_medicines.tsv; ls -l us_medicines.tsv.gz
           wc -l us_medicines.tsv
-          cut -f6 us_medicines.tsv | sort | uniq -c | sort -rn | head -15
+          awk -F"\t" '{n+=split($3,a,"^")} END {print "variants:", n}' us_medicines.tsv
           cut -f5 us_medicines.tsv | sort | uniq -c | sort -rn | head -25
       - name: Commit generated list to scratch branch
         run: |

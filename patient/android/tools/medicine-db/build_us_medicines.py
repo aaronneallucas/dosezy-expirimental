@@ -89,8 +89,13 @@ def normalize_strength(strength: str) -> str:
 
 
 def clean(field: str) -> str:
-    # Tabs/newlines would corrupt the TSV row structure.
-    return re.sub(r"[\t\r\n]+", " ", field or "").strip()
+    # Tabs/newlines and the variant separators (| ^) would corrupt the row structure.
+    return re.sub(r"[\t\r\n|^]+", " ", field or "").strip()
+
+
+def strength_sort_key(strength: str) -> float:
+    match = re.match(r"\d+(?:\.\d+)?", strength)
+    return float(match.group(0)) if match else float("inf")
 
 
 def load_records(input_path: str | None) -> tuple[list[dict], str]:
@@ -149,13 +154,25 @@ def build_rows(records: list[dict], today: str) -> tuple[list[tuple], dict]:
         route = sentence_case(clean(", ".join(rec.get("route") or [])))
         is_rx = "R" if rec.get("product_type") == "HUMAN PRESCRIPTION DRUG" else "O"
 
-        key = (brand.lower(), generic.lower(), ingredient_text.lower(), form.lower())
-        if key not in rows:
-            rows[key] = (brand or generic, generic, strength, ingredient_text, form, route, is_rx)
+        # One product per (name, generic); its strengths/forms become variants (deduplicated)
+        name = brand or generic
+        product_key = (name.lower(), generic.lower())
+        product = rows.setdefault(product_key, {"name": name, "generic": generic, "variants": {}})
+        # Single-ingredient variants keep only the strength; combinations keep the full ingredient list
+        variant_ingredients = "" if strength else ingredient_text
+        variant_key = (strength.lower(), form.lower(), variant_ingredients.lower())
+        if variant_key not in product["variants"]:
+            product["variants"][variant_key] = (strength, form, route, is_rx, variant_ingredients)
 
-    stats["rows"] = len(rows)
-    ordered = sorted(rows.values(), key=lambda r: (r[0].lower(), r[3].lower(), r[4].lower()))
-    return ordered, stats
+    out = []
+    for product in rows.values():
+        variants = sorted(product["variants"].values(),
+                          key=lambda v: (strength_sort_key(v[0]), v[1].lower(), v[4].lower()))
+        out.append((product["name"], product["generic"], "^".join("|".join(v) for v in variants)))
+    stats["products"] = len(out)
+    stats["variants"] = sum(len(p["variants"]) for p in rows.values())
+    out.sort(key=lambda r: (r[0].lower(), r[1].lower()))
+    return out, stats
 
 
 def main() -> int:
@@ -174,7 +191,7 @@ def main() -> int:
         handle.write(f"# Dosezy offline US medicine reference. Source: openFDA NDC Directory (U.S. FDA), "
                      f"public domain CC0 1.0. Data last updated: {last_updated}. Generated: {today}. "
                      f"Regenerate with patient/android/tools/medicine-db/build_us_medicines.py\n")
-        handle.write("# name\tgeneric\tstrength\tactive_ingredients\tdosage_form\troute\tR=prescription,O=OTC\n")
+        handle.write("# name\tgeneric\tvariants: strength|dosage_form|route|R=prescription,O=OTC|combination_ingredients joined by ^\n")
         for row in rows:
             handle.write("\t".join(row) + "\n")
 
