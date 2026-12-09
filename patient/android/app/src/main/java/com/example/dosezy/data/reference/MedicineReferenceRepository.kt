@@ -26,7 +26,7 @@ object MedicineReferenceRepository {
         context: Context,
         query: String,
         limit: Int = MedicineReferenceIndex.DEFAULT_LIMIT
-    ): List<MedicineReferenceEntry> = withContext(Dispatchers.Default) {
+    ): List<MedicineReferenceProduct> = withContext(Dispatchers.Default) {
         if (MedicineReferenceIndex.normalize(query).length < MedicineReferenceIndex.MIN_QUERY_LENGTH) {
             return@withContext emptyList()
         }

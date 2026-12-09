@@ -170,14 +170,14 @@ When all medications scheduled for today are logged:
 3. Enter the **Medicine Name** (e.g., *Metformin*, *Atorvastatin*, *Lisinopril*).
 
 ### Offline Medicine Name Suggestions (US Medicines):
-As you type at least two letters of a medicine name, Dosezy shows **Matching medicines** from a built-in list of about 36,000 US prescription and over-the-counter products. You can search by brand name (e.g., *Tylenol*), generic name (e.g., *acetaminophen*) or active ingredient. Each suggestion shows the generic name, strength and form (tablet, capsule, liquid, etc.).
+As you type at least two letters of a medicine name, Dosezy shows **Matching medicines** from a built-in list of about 25,000 US prescription and over-the-counter medicines. You can search by brand name (e.g., *Tylenol*), generic name (e.g., *acetaminophen*) or active ingredient. Each medicine appears once, with its generic name, forms and a preview of its strengths.
 
-Tapping a suggestion:
-- Fills in the medicine name with its strength (e.g., *Lisinopril 10 mg*).
-- Picks the matching dose unit (tablet, capsule, mL, drop, puff or spray) when one clearly fits. Injections, creams and powders keep the unit you chose.
-- Adds the active ingredients and form to **Notes**, but only if Notes is still empty.
+Tapping a suggestion fills in the medicine name. The **Dosage** card then shows that medicine's **Available strengths** (with the form, such as tablet or liquid, when it comes in more than one). Tapping a strength:
+- Fills in the dose and unit for simple strengths (e.g., *10 mg*, *50 mcg*, *20 mEq*). Change the amount if you take more than one tablet or capsule at a time.
+- For liquids (e.g., *160 mg/5 mL*) and combination medicines, picks the matching unit (mL, tablet, etc.) but leaves the amount for you to enter from your prescription.
+- Adds the generic name, strength and form to **Notes**, but only if Notes is empty or still holds a note Dosezy added.
 
-Dosezy never fills in how much to take; always enter the dose from your prescription label. The list is built into the app and searched entirely on your phone, so nothing you type is sent anywhere. It comes from the U.S. FDA's public-domain NDC Directory and is refreshed with app updates. Medicines sold only outside the US may not appear; you can always type any name yourself.
+If a medicine is sold in only one strength, it is chosen automatically. The list is built into the app and searched entirely on your phone, so nothing you type is sent anywhere. It comes from the U.S. FDA's public-domain NDC Directory and is refreshed with app updates. Medicines sold only outside the US may not appear; you can always type any name yourself.
 
 ### Live Medication Search & Instant Feedback:
 At the top of the **Medicines** screen, an instant search bar filters your active roster in real time by medicine name or doctor notes, and searches inside **Discontinued Medications** when expanded. If no medications match your query, Dosezy presents an encouraging empty state with a 1-tap **"Clear search"** button.

@@ -9,39 +9,72 @@ import com.example.dosezy.data.model.DosageUnit
 import java.util.Locale
 
 /**
- * One product from the bundled offline US medicine reference (openFDA NDC Directory, public domain).
- * Read-only reference data: never stored in Room, never synced, never sent anywhere.
+ * One medicine from the bundled offline US reference (openFDA NDC Directory, public domain),
+ * with every strength/form it is sold in. Read-only reference data: never stored in Room,
+ * never synced, never sent anywhere.
  */
-data class MedicineReferenceEntry(
+data class MedicineReferenceProduct(
     val name: String,
     val genericName: String,
-    /** Strength of a single-ingredient product ("500 mg", "160 mg/5 mL"); blank for combinations. */
-    val strength: String,
-    /** "Acetaminophen 325 mg; Hydrocodone Bitartrate 5 mg" */
-    val activeIngredients: String,
-    val dosageForm: String,
-    val route: String,
-    val isPrescription: Boolean
+    val variants: List<MedicineReferenceVariant>
 ) {
-    /** Name written into the form: "Lisinopril 10 mg" or "Tylenol Extra Strength 500 mg"; combinations keep the product name only. */
-    fun autofillName(): String =
-        if (strength.isNotBlank() && !name.contains(strength, ignoreCase = true)) "$name $strength" else name
-
-    /** Short reference line pre-filled into empty notes: "Acetaminophen 500 mg (Tablet, film coated)". */
-    fun autofillNotes(): String = when {
-        activeIngredients.isNotBlank() && dosageForm.isNotBlank() -> "$activeIngredients ($dosageForm)"
-        activeIngredients.isNotBlank() -> activeIngredients
-        else -> dosageForm
-    }
-
-    /** Subtitle for search results: generic name (when it differs), strength and form. */
+    /** Subtitle for search results: generic name (when it differs), forms and a preview of strengths. */
     fun summaryLine(): String {
         val parts = mutableListOf<String>()
         if (genericName.isNotBlank() && !genericName.equals(name, ignoreCase = true)) parts += genericName
-        if (strength.isNotBlank()) parts += strength
-        else if (activeIngredients.isNotBlank() && parts.isEmpty()) parts += activeIngredients
-        if (dosageForm.isNotBlank()) parts += dosageForm
+        val forms = variants.map { it.dosageForm }.filter { it.isNotBlank() }.distinct()
+        if (forms.isNotEmpty()) parts += forms.take(MAX_SUMMARY_FORMS).joinToString(", ") + if (forms.size > MAX_SUMMARY_FORMS) "…" else ""
+        val strengths = variants.map { it.strength }.filter { it.isNotBlank() }.distinct()
+        if (strengths.isNotEmpty()) parts += strengths.take(MAX_SUMMARY_STRENGTHS).joinToString(", ") + if (strengths.size > MAX_SUMMARY_STRENGTHS) "…" else ""
         return parts.joinToString(" · ")
+    }
+
+    /** True when the variants come in more than one dosage form, so strength options must name their form. */
+    val hasMultipleForms: Boolean get() = variants.map { it.dosageForm.lowercase(Locale.ROOT) }.distinct().size > 1
+
+    private companion object {
+        const val MAX_SUMMARY_FORMS = 2
+        const val MAX_SUMMARY_STRENGTHS = 3
+    }
+}
+
+/** One strength + form of a product ("10 mg" tablet, "160 mg/5 mL" suspension, or a combination). */
+data class MedicineReferenceVariant(
+    /** Strength of a single-ingredient variant ("500 mg", "160 mg/5 mL"); blank for combinations. */
+    val strength: String,
+    val dosageForm: String,
+    val route: String,
+    val isPrescription: Boolean,
+    /** Combination products only: "Acetaminophen 325 mg; Hydrocodone Bitartrate 5 mg". */
+    val combinationIngredients: String,
+    /** Generic name of this variant when it differs from the product's (e.g. Advil 256 mg is "Ibuprofen Sodium"). */
+    val genericOverride: String = ""
+) {
+    /** Option label: the strength (or the combination's ingredient strengths), plus the form when the product has several. */
+    fun optionLabel(includeForm: Boolean): String {
+        val strengthText = strength.ifBlank { combinationIngredients }
+        return when {
+            strengthText.isBlank() -> dosageForm
+            includeForm && dosageForm.isNotBlank() -> "$strengthText · $dosageForm"
+            else -> strengthText
+        }
+    }
+
+    /**
+     * Dose amount + unit for a simple per-unit strength ("10 mg" -> 10 MG, "0.5 g" -> 500 MG, "50 mcg" -> 50 MCG,
+     * "20 mEq" -> 20 MEQ). Returns null for concentrations ("160 mg/5 mL"), combinations and units the app
+     * does not have (IU, units), so the caller falls back to [suggestedDosageUnit] without filling an amount.
+     */
+    fun strengthDose(): Pair<String, DosageUnit>? {
+        val match = SIMPLE_STRENGTH.matchEntire(strength.trim()) ?: return null
+        val amount = match.groupValues[1].toBigDecimalOrNull() ?: return null
+        return when (match.groupValues[2].lowercase(Locale.ROOT)) {
+            "mg" -> formatAmount(amount) to DosageUnit.MG
+            "g" -> formatAmount(amount.multiply(java.math.BigDecimal(1000))) to DosageUnit.MG
+            "mcg" -> formatAmount(amount) to DosageUnit.MCG
+            "meq" -> formatAmount(amount) to DosageUnit.MEQ
+            else -> null
+        }
     }
 
     /**
@@ -65,58 +98,77 @@ data class MedicineReferenceEntry(
         }
     }
 
+    /** Reference line for empty notes: "Lisinopril 10 mg (Tablet)" or "Acetaminophen 325 mg; Hydrocodone Bitartrate 5 mg (Tablet)". */
+    fun notesText(genericName: String): String {
+        val what = combinationIngredients.ifBlank { listOf(genericOverride.ifBlank { genericName }, strength).filter { it.isNotBlank() }.joinToString(" ") }
+        return when {
+            what.isNotBlank() && dosageForm.isNotBlank() -> "$what ($dosageForm)"
+            what.isNotBlank() -> what
+            else -> dosageForm
+        }
+    }
+
     private companion object {
         val LIQUID_FORMS = listOf("solution", "syrup", "suspension", "elixir", "liquid", "concentrate", "emulsion")
+        val SIMPLE_STRENGTH = Regex("""(\d+(?:\.\d+)?)\s*(mg|g|mcg|meq)""", RegexOption.IGNORE_CASE)
+
+        fun formatAmount(value: java.math.BigDecimal): String = value.stripTrailingZeros().toPlainString()
     }
 }
 
 /** Parses the bundled TSV (see patient/android/tools/medicine-db/build_us_medicines.py for the format). */
 object MedicineReferenceParser {
-    private const val COLUMN_COUNT = 7
+    private const val COLUMN_COUNT = 3
+    private const val VARIANT_FIELD_COUNT = 5
 
-    fun parse(lines: Sequence<String>): List<MedicineReferenceEntry> =
+    fun parse(lines: Sequence<String>): List<MedicineReferenceProduct> =
         lines.mapNotNull { parseLine(it) }.toList()
 
-    fun parseLine(line: String): MedicineReferenceEntry? {
+    fun parseLine(line: String): MedicineReferenceProduct? {
         if (line.isBlank() || line.startsWith("#")) return null
         val cols = line.split('\t')
         // Guard: Skip malformed rows instead of crashing the Add Medicine screen
         if (cols.size < COLUMN_COUNT || cols[0].isBlank()) return null
-        return MedicineReferenceEntry(
-            name = cols[0].trim(),
-            genericName = cols[1].trim(),
-            strength = cols[2].trim(),
-            activeIngredients = cols[3].trim(),
-            dosageForm = cols[4].trim(),
-            route = cols[5].trim(),
-            isPrescription = cols[6].trim() == "R"
-        )
+        val variants = cols[2].split('^').mapNotNull { raw ->
+            val f = raw.split('|')
+            if (f.size < VARIANT_FIELD_COUNT) return@mapNotNull null
+            MedicineReferenceVariant(
+                strength = f[0].trim(),
+                dosageForm = f[1].trim(),
+                route = f[2].trim(),
+                isPrescription = f[3].trim() == "R",
+                combinationIngredients = f[4].trim(),
+                genericOverride = f.getOrNull(5)?.trim().orEmpty()
+            )
+        }
+        if (variants.isEmpty()) return null
+        return MedicineReferenceProduct(name = cols[0].trim(), genericName = cols[1].trim(), variants = variants)
     }
 }
 
 /**
- * In-memory search over the reference list. Ranking: product name prefix, generic name prefix,
+ * In-memory search over reference products. Ranking: product name prefix, generic name prefix,
  * word-start match in name/generic/ingredients, then any substring match. Ties prefer shorter names.
  */
-class MedicineReferenceIndex(entries: List<MedicineReferenceEntry>) {
+class MedicineReferenceIndex(products: List<MedicineReferenceProduct>) {
 
     private class Indexed(
-        val entry: MedicineReferenceEntry,
+        val product: MedicineReferenceProduct,
         val name: String,
         val generic: String,
-        val haystack: String,
-        val strengthValue: Double
+        val haystack: String
     )
 
-    private val indexed: List<Indexed> = entries.map {
-        val name = normalize(it.name)
-        val generic = normalize(it.genericName)
-        Indexed(it, name, generic, "$name $generic ${normalize(it.activeIngredients)}", leadingNumber(it.strength))
+    private val indexed: List<Indexed> = products.map { product ->
+        val name = normalize(product.name)
+        val generic = normalize(product.genericName)
+        val ingredients = product.variants.joinToString(" ") { normalize(it.combinationIngredients + " " + it.genericOverride) }
+        Indexed(product, name, generic, "$name $generic $ingredients".trim())
     }
 
     val size: Int get() = indexed.size
 
-    fun search(query: String, limit: Int = DEFAULT_LIMIT): List<MedicineReferenceEntry> {
+    fun search(query: String, limit: Int = DEFAULT_LIMIT): List<MedicineReferenceProduct> {
         val q = normalize(query)
         if (q.length < MIN_QUERY_LENGTH) return emptyList()
         val wordStart = " $q"
@@ -133,20 +185,10 @@ class MedicineReferenceIndex(entries: List<MedicineReferenceEntry>) {
             scored += score to item
         }
 
-        // Guard: Collapse rows that would look identical in the list (same autofill name and form)
-        val seen = HashSet<String>()
         return scored
-            .sortedWith(compareBy<Pair<Int, Indexed>>(
-                { it.first },
-                { it.second.name.length },
-                { it.second.name },
-                // Guard: Numeric strength order (2.5 mg, 5 mg, 10 mg) instead of text order (10, 2.5, 20)
-                { it.second.strengthValue },
-                { it.second.entry.dosageForm }
-            ))
+            .sortedWith(compareBy<Pair<Int, Indexed>>({ it.first }, { it.second.name.length }, { it.second.name }, { it.second.generic }))
             .asSequence()
-            .map { it.second.entry }
-            .filter { seen.add(normalize(it.autofillName()) + "|" + it.dosageForm.lowercase(Locale.ROOT)) }
+            .map { it.second.product }
             .take(limit)
             .toList()
     }
@@ -154,11 +196,6 @@ class MedicineReferenceIndex(entries: List<MedicineReferenceEntry>) {
     companion object {
         const val MIN_QUERY_LENGTH = 2
         const val DEFAULT_LIMIT = 8
-
-        private val LEADING_NUMBER = Regex("^\\d+(\\.\\d+)?")
-
-        fun leadingNumber(strength: String): Double =
-            LEADING_NUMBER.find(strength.trim())?.value?.toDoubleOrNull() ?: Double.MAX_VALUE
 
         fun normalize(text: String): String =
             text.lowercase(Locale.ROOT).replace(Regex("[^a-z0-9.%/]+"), " ").trim()
