@@ -1,0 +1,181 @@
+#!/usr/bin/env python3
+# Copyright (c) 2026 Saad <reach.saad@outlook.com> (@saad2134)
+# Licensed under the MIT License. See LICENSE in the project root for license information.
+"""
+Builds the bundled offline US medicine reference list used by the Add Medicine
+search & autofill (app/src/main/assets/medicines/us_medicines.tsv).
+
+Source: openFDA NDC Directory (https://open.fda.gov/data/ndc/), U.S. FDA.
+openFDA data is public domain (CC0 1.0): https://open.fda.gov/license/
+
+Usage (standard library only, needs internet):
+    python3 build_us_medicines.py [--input drug-ndc.json.zip] [--output path.tsv]
+
+The output is a small tab-separated file read at runtime fully offline; the app
+never contacts openFDA or any other server.
+"""
+
+import argparse
+import datetime
+import io
+import json
+import re
+import sys
+import urllib.request
+import zipfile
+from pathlib import Path
+
+NDC_URL = "https://download.open.fda.gov/drug/ndc/drug-ndc-0001-of-0001.json.zip"
+DEFAULT_OUTPUT = Path(__file__).resolve().parents[2] / "app/src/main/assets/medicines/us_medicines.tsv"
+
+INCLUDED_PRODUCT_TYPES = {"HUMAN PRESCRIPTION DRUG", "HUMAN OTC DRUG"}
+# Bulk ingredients and homeopathic listings are not medicines patients schedule.
+EXCLUDED_MARKETING_CATEGORIES = {
+    "BULK INGREDIENT",
+    "BULK INGREDIENT FOR HUMAN PRESCRIPTION COMPOUNDING",
+    "UNAPPROVED HOMEOPATHIC",
+    "EMERGENCY USE AUTHORIZATION",
+}
+# OTC listings made only of these ingredients are hand sanitizers, antiseptic wipes and
+# sunscreens: thousands of entries that would bury real medicines in search results.
+NON_MEDICINE_INGREDIENTS = {
+    "ALCOHOL", "ETHYL ALCOHOL", "ISOPROPYL ALCOHOL", "BENZALKONIUM CHLORIDE",
+    "BENZETHONIUM CHLORIDE", "CHLOROXYLENOL", "TRICLOSAN", "HYDROGEN PEROXIDE",
+    "TITANIUM DIOXIDE", "ZINC OXIDE", "AVOBENZONE", "OCTINOXATE", "OCTOCRYLENE",
+    "HOMOSALATE", "OCTISALATE", "OXYBENZONE", "ENSULIZOLE",
+}
+SMALL_WORDS = {"and", "or", "of", "with", "in", "for", "the", "a", "an", "to"}
+KEEP_UPPER = {"HCL", "HBR", "ER", "XR", "SR", "CR", "DR", "XL", "ODT", "PM", "AM", "DM", "HC", "USP", "II", "III", "IV"}
+
+
+def smart_title(text: str) -> str:
+    """Title-cases ALL-CAPS FDA strings while keeping mixed-case brand names as published."""
+    text = " ".join(text.split())
+    if not text or text != text.upper():
+        return text
+
+    def fix(word: str, index: int) -> str:
+        core = re.sub(r"[^A-Za-z]", "", word)
+        if core in KEEP_UPPER:
+            return word
+        lower = word.lower()
+        if index > 0 and lower in SMALL_WORDS:
+            return lower
+        # Capitalise after hyphens/slashes too: "PSEUDOEPHEDRINE-FREE" -> "Pseudoephedrine-Free"
+        return re.sub(r"(^|[-/(])([a-z])", lambda m: m.group(1) + m.group(2).upper(), lower)
+
+    return " ".join(fix(w, i) for i, w in enumerate(text.split(" ")))
+
+
+def sentence_case(text: str) -> str:
+    text = " ".join(text.split()).lower()
+    return text[:1].upper() + text[1:] if text else text
+
+
+def normalize_strength(strength: str) -> str:
+    """'500 mg/1' -> '500 mg'; '160 mg/5mL' -> '160 mg/5 mL'."""
+    s = " ".join((strength or "").split())
+    s = re.sub(r"/1$", "", s)
+    s = re.sub(r"/(\d+(?:\.\d+)?)(mL|L|g|mg)\b", r"/\1 \2", s)
+    s = s.replace("[USP'U]", "USP units").replace("[iU]", "IU")
+    return s
+
+
+def clean(field: str) -> str:
+    # Tabs/newlines would corrupt the TSV row structure.
+    return re.sub(r"[\t\r\n]+", " ", field or "").strip()
+
+
+def load_records(input_path: str | None) -> tuple[list[dict], str]:
+    if input_path:
+        raw = Path(input_path).read_bytes()
+    else:
+        print(f"Downloading {NDC_URL} ...", file=sys.stderr)
+        with urllib.request.urlopen(NDC_URL, timeout=300) as response:
+            raw = response.read()
+    with zipfile.ZipFile(io.BytesIO(raw)) as archive:
+        name = next(n for n in archive.namelist() if n.endswith(".json"))
+        payload = json.loads(archive.read(name))
+    return payload.get("results", []), payload.get("meta", {}).get("last_updated", "")
+
+
+def build_rows(records: list[dict], today: str) -> tuple[list[tuple], dict]:
+    stats = {"total": len(records), "skipped_type": 0, "skipped_category": 0, "skipped_ended": 0,
+             "skipped_unfinished": 0, "skipped_non_medicine": 0, "skipped_no_name": 0}
+    rows: dict[tuple, tuple] = {}
+    for rec in records:
+        if rec.get("product_type") not in INCLUDED_PRODUCT_TYPES:
+            stats["skipped_type"] += 1
+            continue
+        if rec.get("marketing_category") in EXCLUDED_MARKETING_CATEGORIES:
+            stats["skipped_category"] += 1
+            continue
+        if rec.get("finished") is False:
+            stats["skipped_unfinished"] += 1
+            continue
+        end_date = rec.get("marketing_end_date")
+        if end_date and end_date < today:
+            stats["skipped_ended"] += 1
+            continue
+
+        ingredients = rec.get("active_ingredients") or []
+        ingredient_names = {(i.get("name") or "").upper().strip() for i in ingredients}
+        if (rec.get("product_type") == "HUMAN OTC DRUG" and ingredient_names
+                and ingredient_names <= NON_MEDICINE_INGREDIENTS):
+            stats["skipped_non_medicine"] += 1
+            continue
+
+        brand = smart_title(clean(rec.get("brand_name", "")))
+        generic = smart_title(clean(rec.get("generic_name", "")))
+        if not brand and not generic:
+            stats["skipped_no_name"] += 1
+            continue
+
+        ingredient_text = "; ".join(
+            f"{smart_title(clean(i.get('name', '')))} {normalize_strength(clean(i.get('strength', '')))}".strip()
+            for i in sorted(ingredients, key=lambda i: (i.get("name") or ""))
+            if i.get("name")
+        )
+        # Single-ingredient strength gets its own column so the app can show "Lisinopril 10 mg" without re-parsing
+        strength = normalize_strength(clean(ingredients[0].get("strength", ""))) if len(ingredients) == 1 else ""
+        form = sentence_case(clean(rec.get("dosage_form", "")))
+        route = sentence_case(clean(", ".join(rec.get("route") or [])))
+        is_rx = "R" if rec.get("product_type") == "HUMAN PRESCRIPTION DRUG" else "O"
+
+        key = (brand.lower(), generic.lower(), ingredient_text.lower(), form.lower())
+        if key not in rows:
+            rows[key] = (brand or generic, generic, strength, ingredient_text, form, route, is_rx)
+
+    stats["rows"] = len(rows)
+    ordered = sorted(rows.values(), key=lambda r: (r[0].lower(), r[3].lower(), r[4].lower()))
+    return ordered, stats
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--input", help="Local openFDA drug-ndc .json.zip (skips download)")
+    parser.add_argument("--output", default=str(DEFAULT_OUTPUT))
+    args = parser.parse_args()
+
+    records, last_updated = load_records(args.input)
+    today = datetime.date.today().strftime("%Y%m%d")
+    rows, stats = build_rows(records, today)
+
+    output = Path(args.output)
+    output.parent.mkdir(parents=True, exist_ok=True)
+    with output.open("w", encoding="utf-8", newline="\n") as handle:
+        handle.write(f"# Dosezy offline US medicine reference. Source: openFDA NDC Directory (U.S. FDA), "
+                     f"public domain CC0 1.0. Data last updated: {last_updated}. Generated: {today}. "
+                     f"Regenerate with patient/android/tools/medicine-db/build_us_medicines.py\n")
+        handle.write("# name\tgeneric\tstrength\tactive_ingredients\tdosage_form\troute\tR=prescription,O=OTC\n")
+        for row in rows:
+            handle.write("\t".join(row) + "\n")
+
+    for key, value in stats.items():
+        print(f"{key}: {value}", file=sys.stderr)
+    print(f"Wrote {output} ({output.stat().st_size / 1024:.0f} KiB)", file=sys.stderr)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
