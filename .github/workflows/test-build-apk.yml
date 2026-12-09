@@ -59,15 +59,15 @@ jobs:
           TESTS_OUTCOME: ${{ steps.tests.outcome }}
         run: |
           APK=$(find patient/android/app/build/outputs/apk/foss/debug -name "*.apk" | head -n 1)
-          cp "$APK" dosezy-debug.apk
-          TAG="test-build-${GITHUB_RUN_NUMBER}"
+          cp "$APK" dosezy-search-test.apk
+          TAG="search-test-build-${GITHUB_RUN_NUMBER}"
           SHORT_SHA=$(git rev-parse --short HEAD)
           if [ "$TESTS_OUTCOME" = "success" ]; then TESTS_LINE="Unit tests: passed"; else TESTS_LINE="Unit tests: FAILED (see the workflow run log)"; fi
-          gh release create "$TAG" dosezy-debug.apk \
+          gh release create "$TAG" dosezy-search-test.apk \
             --prerelease \
             --target "$GITHUB_SHA" \
-            --title "Dosezy Debug test build #${GITHUB_RUN_NUMBER} (${SHORT_SHA})" \
-            --notes "Side-by-side test build from \`${GITHUB_REF_NAME}\`. Installs as **Dosezy Debug** next to the regular app. ${TESTS_LINE}."
+            --title "Dosezy Search Test build #${GITHUB_RUN_NUMBER} (${SHORT_SHA})" \
+            --notes "Side-by-side test build from \`${GITHUB_REF_NAME}\`. Installs as **Dosezy Search Test** next to the regular app. ${TESTS_LINE}."
 
       # CONTRIBUTING.md requires release builds (R8-minified, both flavors) to compile cleanly
       - name: Full build check (assembleDebug + assembleRelease, both flavors)
