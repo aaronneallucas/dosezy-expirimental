@@ -39,14 +39,14 @@ jobs:
           mkdir -p ~/.android
           cp .github/test-build/debug.keystore ~/.android/debug.keystore
 
-      - name: Run unit tests
+      - name: Run all unit tests (both flavors)
         id: tests
         continue-on-error: true
         working-directory: patient/android
         run: |
           sed -i 's/\r$//' gradlew
           chmod +x gradlew
-          ./gradlew testFossDebugUnitTest --no-daemon -Dorg.gradle.jvmargs="-Xmx4096m -XX:+UseParallelGC"
+          ./gradlew test --no-daemon -Dorg.gradle.jvmargs="-Xmx4096m -XX:+UseParallelGC"
 
       - name: Build APK
         working-directory: patient/android
@@ -70,7 +70,7 @@ jobs:
             --notes "Side-by-side test build from \`${GITHUB_REF_NAME}\`. Installs as **Dosezy Debug** next to the regular app. ${TESTS_LINE}."
 
       # CONTRIBUTING.md requires release builds (R8-minified, both flavors) to compile cleanly
-      - name: Release build check
+      - name: Full build check (assembleDebug + assembleRelease, both flavors)
         working-directory: patient/android
         run: |
-          ./gradlew assembleRelease --no-daemon -Dorg.gradle.jvmargs="-Xmx4096m -XX:+UseParallelGC" --stacktrace
+          ./gradlew assembleDebug assembleRelease --no-daemon -Dorg.gradle.jvmargs="-Xmx4096m -XX:+UseParallelGC" --stacktrace
