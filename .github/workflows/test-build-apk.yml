@@ -39,14 +39,14 @@ jobs:
           mkdir -p ~/.android
           cp .github/test-build/debug.keystore ~/.android/debug.keystore
 
-      - name: Run all unit tests (both flavors)
+      - name: Run debug unit tests (both flavors)
         id: tests
         continue-on-error: true
         working-directory: patient/android
         run: |
           sed -i 's/\r$//' gradlew
           chmod +x gradlew
-          ./gradlew test --no-daemon -Dorg.gradle.jvmargs="-Xmx4096m -XX:+UseParallelGC"
+          ./gradlew testFossDebugUnitTest testPlayDebugUnitTest --continue --no-daemon -Dorg.gradle.jvmargs="-Xmx4096m -XX:+UseParallelGC"
 
       - name: Build APK
         working-directory: patient/android
