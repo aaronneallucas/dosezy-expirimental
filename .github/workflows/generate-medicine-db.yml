@@ -16,8 +16,8 @@ jobs:
         run: |
           ls -l us_medicines.tsv; gzip -9 -k us_medicines.tsv; ls -l us_medicines.tsv.gz
           wc -l us_medicines.tsv
-          cut -f5 us_medicines.tsv | sort | uniq -c | sort -rn | head -15
-          cut -f4 us_medicines.tsv | sort | uniq -c | sort -rn | head -25
+          cut -f6 us_medicines.tsv | sort | uniq -c | sort -rn | head -15
+          cut -f5 us_medicines.tsv | sort | uniq -c | sort -rn | head -25
       - uses: actions/upload-artifact@v4
         with:
           name: us-medicines

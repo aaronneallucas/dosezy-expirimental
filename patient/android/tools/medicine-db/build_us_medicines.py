@@ -136,16 +136,18 @@ def build_rows(records: list[dict], today: str) -> tuple[list[tuple], dict]:
             for i in sorted(ingredients, key=lambda i: (i.get("name") or ""))
             if i.get("name")
         )
+        # Single-ingredient strength gets its own column so the app can show "Lisinopril 10 mg" without re-parsing
+        strength = normalize_strength(clean(ingredients[0].get("strength", ""))) if len(ingredients) == 1 else ""
         form = sentence_case(clean(rec.get("dosage_form", "")))
         route = sentence_case(clean(", ".join(rec.get("route") or [])))
         is_rx = "R" if rec.get("product_type") == "HUMAN PRESCRIPTION DRUG" else "O"
 
         key = (brand.lower(), generic.lower(), ingredient_text.lower(), form.lower())
         if key not in rows:
-            rows[key] = (brand or generic, generic, ingredient_text, form, route, is_rx)
+            rows[key] = (brand or generic, generic, strength, ingredient_text, form, route, is_rx)
 
     stats["rows"] = len(rows)
-    ordered = sorted(rows.values(), key=lambda r: (r[0].lower(), r[2].lower(), r[3].lower()))
+    ordered = sorted(rows.values(), key=lambda r: (r[0].lower(), r[3].lower(), r[4].lower()))
     return ordered, stats
 
 
@@ -165,7 +167,7 @@ def main() -> int:
         handle.write(f"# Dosezy offline US medicine reference. Source: openFDA NDC Directory (U.S. FDA), "
                      f"public domain CC0 1.0. Data last updated: {last_updated}. Generated: {today}. "
                      f"Regenerate with patient/android/tools/medicine-db/build_us_medicines.py\n")
-        handle.write("# name\tgeneric\tactive_ingredients\tdosage_form\troute\tR=prescription,O=OTC\n")
+        handle.write("# name\tgeneric\tstrength\tactive_ingredients\tdosage_form\troute\tR=prescription,O=OTC\n")
         for row in rows:
             handle.write("\t".join(row) + "\n")
 
