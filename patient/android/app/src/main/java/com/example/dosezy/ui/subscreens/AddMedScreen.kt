@@ -130,14 +130,45 @@ fun AddMedScreen(
     var doctorNotes by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
 
     // Offline medicine search & autofill (bundled US reference list; nothing leaves the device)
-    var referenceSuggestions by remember { mutableStateOf<List<com.example.dosezy.data.reference.MedicineReferenceEntry>>(emptyList()) }
+    var referenceSuggestions by remember { mutableStateOf<List<com.example.dosezy.data.reference.MedicineReferenceProduct>>(emptyList()) }
+    // Medicine picked from search; its strengths/forms are offered in the dosage card
+    var selectedReferenceProduct by remember { mutableStateOf<com.example.dosezy.data.reference.MedicineReferenceProduct?>(null) }
+    var selectedReferenceVariant by remember { mutableStateOf<com.example.dosezy.data.reference.MedicineReferenceVariant?>(null) }
     // Guard: Hide suggestions right after autofill until the user edits the name again
     var lastAutofilledName by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
+    // Guard: Only replace dosage/notes values that autofill itself wrote, never values the user typed
+    var lastAutofilledDosage by remember { mutableStateOf<String?>(null) }
+    var lastAutofilledNotes by remember { mutableStateOf<String?>(null) }
+
+    val applyReferenceVariant: (com.example.dosezy.data.reference.MedicineReferenceVariant) -> Unit = { variant ->
+        selectedReferenceVariant = variant
+        val dose = variant.strengthDose()
+        if (dose != null) {
+            // User-chosen strength ("10 mg") becomes the dose amount and unit
+            dosage = dose.first
+            selectedDosageUnit = dose.second
+            lastAutofilledDosage = dose.first
+        } else {
+            // Concentrations and combinations: pick the unit only; the amount must come from the prescription
+            if (lastAutofilledDosage != null && dosage == lastAutofilledDosage) dosage = ""
+            lastAutofilledDosage = null
+            variant.suggestedDosageUnit()?.let { selectedDosageUnit = it }
+        }
+        if (doctorNotes.isBlank() || doctorNotes == lastAutofilledNotes) {
+            val notes = variant.notesText(selectedReferenceProduct?.genericName.orEmpty())
+            doctorNotes = notes
+            lastAutofilledNotes = notes
+        }
+    }
+
     androidx.compose.runtime.LaunchedEffect(medicationName) {
         if (medicationName == lastAutofilledName) {
             referenceSuggestions = emptyList()
             return@LaunchedEffect
         }
+        // Name edited away from the picked medicine: its strength options no longer apply
+        selectedReferenceProduct = null
+        selectedReferenceVariant = null
         // Debounce keystrokes; LaunchedEffect cancels this block when the name changes again
         kotlinx.coroutines.delay(200L)
         referenceSuggestions = com.example.dosezy.data.reference.MedicineReferenceRepository.search(context, medicationName)
@@ -537,17 +568,15 @@ fun AddMedScreen(
                                 nameErrorMessage = nameErrorMessage,
                                 onDraftImageCreated = { draftPath -> createdDraftImages.add(draftPath) },
                                 referenceSuggestions = referenceSuggestions,
-                                onReferenceSuggestionSelected = { entry ->
-                                    val autofilledName = entry.autofillName()
-                                    lastAutofilledName = autofilledName
-                                    medicationName = autofilledName
+                                onReferenceSuggestionSelected = { product ->
+                                    // Name only; strength/form is chosen from the options shown in the dosage card
+                                    lastAutofilledName = product.name
+                                    medicationName = product.name
                                     referenceSuggestions = emptyList()
-                                    // Guard: Only the unit is suggested; the dose amount is never pre-filled because it must come from the prescription
-                                    entry.suggestedDosageUnit()?.let { selectedDosageUnit = it }
-                                    // Guard: Never overwrite notes the user already typed
-                                    if (doctorNotes.isBlank()) {
-                                        doctorNotes = entry.autofillNotes()
-                                    }
+                                    selectedReferenceProduct = product
+                                    selectedReferenceVariant = null
+                                    // A medicine sold in only one strength/form needs no choice
+                                    product.variants.singleOrNull()?.let { applyReferenceVariant(it) }
                                 }
                             )
 
@@ -559,7 +588,11 @@ fun AddMedScreen(
                                 selectedDosageUnit = selectedDosageUnit,
                                 onDosageUnitChange = { selectedDosageUnit = it },
                                 isDosageError = isDosageError,
-                                dosageErrorMessage = dosageErrorMessage
+                                dosageErrorMessage = dosageErrorMessage,
+                                referenceStrengthOptions = selectedReferenceProduct?.variants.orEmpty(),
+                                referenceOptionsIncludeForm = selectedReferenceProduct?.hasMultipleForms == true,
+                                selectedReferenceVariant = selectedReferenceVariant,
+                                onReferenceVariantSelected = applyReferenceVariant
                             )
                         }
                         2 -> {

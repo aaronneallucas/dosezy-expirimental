@@ -38,7 +38,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.dosezy.R
 import com.example.dosezy.data.model.PillShape
-import com.example.dosezy.data.reference.MedicineReferenceEntry
+import com.example.dosezy.data.reference.MedicineReferenceProduct
 import com.example.dosezy.ui.components.MedicinePhotoVisualPicker
 import com.example.dosezy.ui.theme.dosezyFieldUnfocusedBorderColor
 import com.example.dosezy.ui.theme.dosezyStrongBorder
@@ -59,8 +59,8 @@ fun MedicineIdentificationCard(
     isNameError: Boolean = false,
     nameErrorMessage: String? = null,
     onDraftImageCreated: ((String) -> Unit)? = null,
-    referenceSuggestions: List<MedicineReferenceEntry> = emptyList(),
-    onReferenceSuggestionSelected: ((MedicineReferenceEntry) -> Unit)? = null
+    referenceSuggestions: List<MedicineReferenceProduct> = emptyList(),
+    onReferenceSuggestionSelected: ((MedicineReferenceProduct) -> Unit)? = null
 ) {
     Surface(
         modifier = modifier.fillMaxWidth(),
@@ -150,8 +150,8 @@ fun MedicineIdentificationCard(
  */
 @Composable
 private fun MedicineReferenceSuggestionList(
-    suggestions: List<MedicineReferenceEntry>,
-    onSuggestionSelected: (MedicineReferenceEntry) -> Unit
+    suggestions: List<MedicineReferenceProduct>,
+    onSuggestionSelected: (MedicineReferenceProduct) -> Unit
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(
@@ -185,7 +185,7 @@ private fun MedicineReferenceSuggestionList(
             ) {
                 Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
                     Text(
-                        text = entry.autofillName(),
+                        text = entry.name,
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onSurface,
